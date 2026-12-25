@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
@@ -564,6 +565,33 @@ class TusHandlerTest
 		assertEquals(204, patch(id, 0, bytes(30, 0)));
 		assertEquals(507, patch(other, 0, bytes(21, 0)));
 		assertEquals(204, patch(other, 0, bytes(20, 0)));
+	}
+
+	@Test
+	void checksAndReservesTheFreeSpaceInOneStep() throws Exception
+	{
+		AtomicBoolean alsoReserved = new AtomicBoolean();
+		Thread other = new Thread(() -> alsoReserved.set(registry.reserve(30)));
+		registry = new UploadRegistry(folder.resolve("others"), receiver)
+		{
+			@Override
+			long usableSpace()
+			{
+				if (other.getState() == Thread.State.NEW)
+				{
+					// goes on once the other chunk waits for its turn, or is done
+					other.start();
+					while (other.isAlive() && other.getState() != Thread.State.BLOCKED)
+					{
+						Thread.onSpinWait();
+					}
+				}
+				return 100;
+			}
+		}.setMinFreeSpace(50);
+		assertTrue(registry.reserve(30));
+		other.join();
+		assertFalse(alsoReserved.get(), "50 bytes may be used, 30 of them are reserved");
 	}
 
 	@Test
