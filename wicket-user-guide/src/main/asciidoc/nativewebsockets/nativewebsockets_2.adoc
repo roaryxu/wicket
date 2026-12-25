@@ -135,7 +135,7 @@ getSecuritySettings().getResourceIsolationConfiguration()
 
 A connection the listener refuses is closed with WebSocket close code 1008 before any message reaches the page. The messages sent over an accepted connection are not checked again: they carry no headers of their own. A connection to a page the session does not have is not asked about: it is closed with the reason "Page expired", with or without the listener. A connection to a shared _WebSocketResource_ is not a listener invocation on a page and is not checked.
 
-The opening of a connection also goes through a request cycle, so every _IRequestCycleListener_ of the application can refuse it, to a page as well as to a _WebSocketResource_, by throwing an exception in _onBeginRequest()_ or _onRequestHandlerResolved()_. The connection is then closed with WebSocket close code 1008 and the reason "Connection refused", and _onConnect()_ is not called.
+After the handshake, the opening of the connection goes through a request cycle, so every _IRequestCycleListener_ of the application can refuse it, to a page as well as to a _WebSocketResource_, by throwing an exception in _onBeginRequest()_ or _onRequestHandlerResolved()_. The connection is then closed with WebSocket close code 1008 and the reason "Connection refused", and _onConnect()_ is not called.
 
 * *WebSocket connection registry*
 
