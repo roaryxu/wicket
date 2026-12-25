@@ -948,13 +948,21 @@ public class UploadRegistry
 		try
 		{
 			Files.createDirectories(folder);
-			long usable = Files.getFileStore(folder).getUsableSpace();
+			long usable = usableSpace();
 			return usable - bytes >= getMinFreeSpace();
 		}
 		catch (IOException e)
 		{
 			return false;
 		}
+	}
+
+	/**
+	 * @return the space on the disk of the folder the uploads could take, in bytes
+	 */
+	long usableSpace() throws IOException
+	{
+		return Files.getFileStore(folder).getUsableSpace();
 	}
 
 	/**
