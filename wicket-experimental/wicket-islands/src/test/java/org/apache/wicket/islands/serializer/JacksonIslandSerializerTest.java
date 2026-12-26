@@ -20,19 +20,31 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.annotation.JsonIdentityInfo;
+import com.fasterxml.jackson.annotation.JsonIdentityReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonKey;
+import com.fasterxml.jackson.annotation.JsonValue;
+import com.fasterxml.jackson.annotation.ObjectIdGenerators;
+
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -66,6 +78,61 @@ class JacksonIslandSerializerTest
 	}
 
 	public record Order(Customer customer)
+	{
+	}
+
+	public record Discounts(Map<Customer, Integer> percentages)
+	{
+	}
+
+	public record Account(String name, @JsonIgnore String passwordHash)
+	{
+	}
+
+	/**
+	 * Has only its id in the JSON.
+	 */
+	@JsonIdentityInfo(generator = ObjectIdGenerators.PropertyGenerator.class, property = "id")
+	@JsonIdentityReference(alwaysAsId = true)
+	public record User(long id, String email)
+	{
+	}
+
+	public record Cell(int x, int y)
+	{
+		@JsonKey
+		public String key()
+		{
+			return x + "," + y;
+		}
+	}
+
+	public interface Identifier
+	{
+	}
+
+	public record CustomerId(@JsonValue long id) implements Identifier
+	{
+	}
+
+	public record Totals(Map<Identifier, Integer> totals)
+	{
+	}
+
+	public abstract static class Shape
+	{
+	}
+
+	public static class Circle extends Shape
+	{
+		@JsonValue
+		public String name()
+		{
+			return "circle";
+		}
+	}
+
+	public record Areas(Map<Shape, Integer> areas)
 	{
 	}
 
@@ -103,6 +170,80 @@ class JacksonIslandSerializerTest
 			() -> serializer.toJson(new Order(new Customer())));
 		assertThrows(IslandSerializationException.class,
 			() -> serializer.toJson(List.of(new Customer())));
+	}
+
+	@Test
+	void refusesClassesAsMapKeys()
+	{
+		IslandSerializationException e = assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(Map.of(new Customer(), 1)));
+		assertTrue(e.getCause().getMessage().contains("keys of a map, not a " +
+			Customer.class.getName()), e.getCause().getMessage());
+		assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(new Discounts(Map.of(new Customer(), 1))));
+	}
+
+	@Test
+	void refusesRecordsAndCollectionsAsMapKeys()
+	{
+		assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(Map.of(new Account("Ann", "secret"), 1)));
+		assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(Map.of(List.of("Ann"), 1)));
+		assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(Map.of(Map.of("Ann", 1), 1)));
+	}
+
+	@Test
+	void refusesCollectionsAsMapKeysWhenTheirJsonIsUnwrapped()
+	{
+		JacksonIslandSerializer unwrapping = new JacksonIslandSerializer(
+			JacksonIslandSerializer.defaultMapperBuilder()
+				.enable(SerializationFeature.WRITE_SINGLE_ELEM_ARRAYS_UNWRAPPED)
+				.build());
+
+		assertThrows(IslandSerializationException.class,
+			() -> unwrapping.toJson(Map.of(List.of(new User(7, "ann@example.com")), 1)));
+	}
+
+	@Test
+	void refusesMapKeysWhoseJsonIsShorterThanTheirToString()
+	{
+		User user = new User(7, "ann@example.com");
+		assertEquals("[7]", serializer.toJson(List.of(user)));
+
+		assertThrows(IslandSerializationException.class, () -> serializer.toJson(Map.of(user, 1)));
+		assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(Map.of(Optional.of(user), 1)));
+		assertThrows(IslandSerializationException.class,
+			() -> serializer.toJson(Map.of(new AtomicReference<>(user), 1)));
+	}
+
+	@Test
+	void writesMapKeysThatAreSingleValues()
+	{
+		Map<Object, Integer> counts = new LinkedHashMap<>();
+		counts.put(7, 1);
+		counts.put(Color.RED, 2);
+		counts.put(LocalDateTime.of(2026, 11, 10, 9, 0), 3);
+		counts.put(new UUID(1, 2), 4);
+		counts.put(new Cell(1, 2), 5);
+		counts.put(StandardCharsets.UTF_8, 6);
+		counts.put(new Timestamp(0), 7);
+
+		assertEquals("{\"7\":1,\"RED\":2,\"2026-11-10T09:00\":3," +
+			"\"00000000-0000-0001-0000-000000000002\":4,\"1,2\":5,\"UTF-8\":6," +
+			"\"1970-01-01T00:00:00.000Z\":7}",
+			serializer.toJson(counts));
+	}
+
+	@Test
+	void writesMapKeysByTheirOwnClass()
+	{
+		assertEquals("{\"totals\":{\"5\":1}}",
+			serializer.toJson(new Totals(Map.of(new CustomerId(5), 1))));
+		assertEquals("{\"areas\":{\"circle\":1}}",
+			serializer.toJson(new Areas(Map.of(new Circle(), 1))));
 	}
 
 	@Test
