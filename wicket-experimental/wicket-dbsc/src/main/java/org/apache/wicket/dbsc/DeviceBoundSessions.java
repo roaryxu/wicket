@@ -607,7 +607,8 @@ public class DeviceBoundSessions
 
 	private static boolean hasForeignOrigin(HttpServletRequest handshake)
 	{
-		// the request of a WebSocket has the scheme ws or wss, its Origin has http or https
+		// the request is a ServletRequestCopy of the handshake, which reports ws or wss as scheme,
+		// while the Origin header has http or https
 		HttpServletRequest httpHandshake = new HttpServletRequestWrapper(handshake)
 		{
 			@Override
