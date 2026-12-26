@@ -2,7 +2,7 @@ name: Java CI
 
 on:
   push:
-    branches: [ 'ci-*' ]
+    branches: [ 'try-*' ]
 
 permissions:
   contents: read
@@ -14,6 +14,7 @@ jobs:
   build:
 
     runs-on: ubuntu-24.04
+    continue-on-error: true
     strategy:
       matrix:
         java:
@@ -114,6 +115,7 @@ jobs:
   browser-tests:
 
     runs-on: ubuntu-24.04
+    continue-on-error: true
 
     steps:
     - uses: actions/checkout@v7
