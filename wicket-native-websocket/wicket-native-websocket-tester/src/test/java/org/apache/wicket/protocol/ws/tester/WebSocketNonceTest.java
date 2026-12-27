@@ -52,6 +52,8 @@ class WebSocketNonceTest extends WicketTestCase
 {
 	private static final Pattern NONCE = Pattern.compile("nonce[-=]\"?([^\"']+)");
 
+	private static String nonceOnConnect;
+
 	private final List<String> updates = new ArrayList<>();
 
 	private final List<String> bufferedPages = new ArrayList<>();
@@ -149,6 +151,16 @@ class WebSocketNonceTest extends WicketTestCase
 	}
 
 	@Test
+	void nonceReadWhileTheConnectionOpensIsTheOneOfTheDocument()
+	{
+		UpdatedPage page = tester.startPage(UpdatedPage.class);
+		String nonce = documentNonce();
+		WebSocketTester connection = connect(page);
+		assertEquals(nonce, nonceOnConnect);
+		connection.destroy();
+	}
+
+	@Test
 	void eachOfTwoDocumentsGetsItsOwnNonce()
 	{
 		UpdatedPage page = tester.startPage(UpdatedPage.class);
@@ -206,6 +218,13 @@ class WebSocketNonceTest extends WicketTestCase
 			add(new WebSocketBehavior()
 			{
 				private static final long serialVersionUID = 1L;
+
+				@Override
+				protected void onConnect(org.apache.wicket.protocol.ws.api.message.ConnectedMessage message)
+				{
+					nonceOnConnect = org.apache.wicket.protocol.http.WebApplication.get().getPageCspSettings()
+						.getNonce(org.apache.wicket.request.cycle.RequestCycle.get());
+				}
 
 				@Override
 				protected void onMessage(WebSocketRequestHandler handler, TextMessage message)
