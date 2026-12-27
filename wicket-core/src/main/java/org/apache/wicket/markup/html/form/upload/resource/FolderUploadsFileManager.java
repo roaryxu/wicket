@@ -153,11 +153,28 @@ public class FolderUploadsFileManager implements IUploadsFileManager
                 {
                     IOUtils.copy(in, out);
                 }
+                catch (IOException | RuntimeException e)
+                {
+                    deletePartialFile(target, e);
+                    throw e;
+                }
             }
         }
         catch (IOException e)
         {
             throw new WicketRuntimeException(e);
+        }
+    }
+
+    private static void deletePartialFile(Path file, Exception failure)
+    {
+        try
+        {
+            Files.deleteIfExists(file);
+        }
+        catch (IOException e)
+        {
+            failure.addSuppressed(e);
         }
     }
 
