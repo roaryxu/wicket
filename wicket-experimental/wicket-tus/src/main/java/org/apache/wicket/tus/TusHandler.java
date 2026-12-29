@@ -231,7 +231,7 @@ public class TusHandler
 		long length = number(request.getHeader("Upload-Length"));
 		Map<String, String> metadata = metadataOf(request.getHeader("Upload-Metadata"),
 			registry.getMaxMetadataLength());
-		if (length < 0 || metadata == null || metadata.size() > registry.getMaxMetadataPairs())
+		if (length < 0 || metadata == null)
 		{
 			return answer.status(400);
 		}
