@@ -120,28 +120,8 @@ public class FolderUploadsFileManager implements IUploadsFileManager
     public String store(FileUpload fileItem, String uploadFieldId)
     {
         String fileName = UUID.randomUUID().toString();
-        try
-        {
-            write(fileItem, uploadFieldId, fileName);
-        }
-        catch (RuntimeException e)
-        {
-            deletePartialFile(uploadFieldId, fileName, e);
-            throw e;
-        }
+        write(fileItem, uploadFieldId, fileName);
         return fileName;
-    }
-
-    private void deletePartialFile(String uploadFieldId, String fileName, RuntimeException failure)
-    {
-        try
-        {
-            Files.deleteIfExists(resolveTargetFile(uploadFieldId, fileName).toPath());
-        }
-        catch (IOException e)
-        {
-            failure.addSuppressed(e);
-        }
     }
 
     /**
