@@ -18,6 +18,9 @@ package org.apache.wicket.islands.serializer;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.wicket.util.lang.Args;
 
@@ -27,6 +30,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.BeanDescription;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationConfig;
 import tools.jackson.databind.SerializationContext;
@@ -36,7 +40,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.ValueSerializerModifier;
 import tools.jackson.databind.ser.bean.BeanSerializerBase;
+import tools.jackson.databind.ser.jdk.JDKKeySerializers;
 import tools.jackson.databind.ser.std.StdSerializer;
+import tools.jackson.databind.util.TokenBuffer;
 
 /**
  * An {@link IIslandSerializer} based on Jackson.
@@ -45,7 +51,10 @@ import tools.jackson.databind.ser.std.StdSerializer;
  * writes as a single value, such as strings, numbers, dates and types with a {@code @JsonValue}.
  * Any other class is refused, because Jackson would write every getter it has: handing an entity
  * to an island would publish all its fields to the browser and could load its lazy relations. Map
- * such objects to records made for the client.
+ * such objects to records made for the client. The keys of a map have to be enums, single values of
+ * the JDK such as strings, numbers and dates, or types with a {@code @JsonKey}, a
+ * {@code @JsonValue} or a key serializer: Jackson would write any other key, such as an entity or a
+ * record, with its {@code toString()}.
  * <p>
  * The default mapper also rejects JSON properties the target type does not declare, so a client
  * cannot smuggle values past a request type, and leaves polymorphic type handling off. A custom
@@ -118,7 +127,8 @@ public class JacksonIslandSerializer implements IIslandSerializer
 	}
 
 	/**
-	 * Refuses classes Jackson would write through their getters, unless they are records.
+	 * Refuses classes Jackson would write through their getters, unless they are records, and map
+	 * keys it would write with their toString().
 	 */
 	private static final class RecordsOnly extends ValueSerializerModifier
 	{
@@ -131,6 +141,20 @@ public class JacksonIslandSerializer implements IIslandSerializer
 			if (serializer instanceof BeanSerializerBase bean && !bean.handledType().isRecord())
 			{
 				return new Refused(bean.handledType());
+			}
+			return serializer;
+		}
+
+		@Override
+		public ValueSerializer<?> modifyKeySerializer(SerializationConfig config, JavaType type,
+			BeanDescription.Supplier beanDesc, ValueSerializer<?> serializer)
+		{
+			if (serializer instanceof JDKKeySerializers.Default standard)
+			{
+				// The class of a key can have an annotation that the declared type does not have.
+				return type.isAbstract()
+					? new JDKKeySerializers.Dynamic()
+					: new SingleValueKey(standard);
 			}
 			return serializer;
 		}
@@ -150,6 +174,46 @@ public class JacksonIslandSerializer implements IIslandSerializer
 				"maps, arrays, enums and single values, not a " + handledType().getName() +
 				": map it to a record, or configure the island serializer with a mapper of your " +
 				"own");
+		}
+	}
+
+	/**
+	 * Refuses a map key that is not a single value of the JDK. Jackson would write it with its
+	 * toString().
+	 */
+	private static final class SingleValueKey extends ValueSerializer<Object>
+	{
+		private final ValueSerializer<Object> serializer;
+
+		private SingleValueKey(ValueSerializer<Object> serializer)
+		{
+			this.serializer = serializer;
+		}
+
+		@Override
+		public void serialize(Object key, JsonGenerator generator, SerializationContext context)
+		{
+			if (!isSingleValue(key, context))
+			{
+				context.reportBadDefinition(key.getClass(), "Islands only write enums and single " +
+					"values as the keys of a map, not a " + key.getClass().getName() +
+					": use a value such as its id, or give its type a @JsonKey or key serializer");
+			}
+			serializer.serialize(key, generator, context);
+		}
+
+		private static boolean isSingleValue(Object key, SerializationContext context)
+		{
+			String module = key.getClass().getModule().getName();
+			// The toString() of an application class can show more than its JSON, even in a list.
+			if (module == null || !module.startsWith("java.") || key instanceof Collection ||
+				key instanceof Optional || key instanceof AtomicReference)
+			{
+				return false;
+			}
+			TokenBuffer value = context.bufferForValueConversion();
+			context.writeValue(value, key);
+			return value.firstToken().isScalarValue();
 		}
 	}
 
